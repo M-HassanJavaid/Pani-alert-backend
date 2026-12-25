@@ -16,6 +16,7 @@ import { Owner, PriceList, Tanker } from '../models/owners.js';
 import { Area, Consent, CustomerProfile, Home, User } from '../models/people.js';
 import { Counter } from '../models/system.js';
 import { quoteOrder, splitDelivery, waterCost } from '../rules/pricing.js';
+import { settled } from '../lib/later.js';
 import { placeOrder } from '../modules/orders/orders.service.js';
 import { rebuildAllStats } from '../modules/stats/stats.service.js';
 import {
@@ -389,6 +390,8 @@ async function addOpenPools(homes, time) {
       source: 'web',
     });
   }
+  // Alerts go out in the background, and the seed closes the database when it is done.
+  await settled();
   return plan.length;
 }
 
