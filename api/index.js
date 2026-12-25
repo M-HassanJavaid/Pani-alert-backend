@@ -7,6 +7,9 @@ import { waitUntil } from '@vercel/functions';
 // A public address must never accept the demo sign-in code, whatever the project settings say.
 process.env.NODE_ENV = 'production';
 process.env.TRUST_PROXY ||= '1';
+// A setting copied from a developer's computer points at localhost, which no customer can open.
+if (/^(https?:\/\/(localhost|127\.).*)?$/.test(process.env.APP_URL ?? ''))
+  process.env.APP_URL = 'https://pani-alert-frontend.vercel.app';
 
 let starting;
 
