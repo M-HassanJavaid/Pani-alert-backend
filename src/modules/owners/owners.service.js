@@ -4,9 +4,11 @@ import { transact } from '../../lib/db.js';
 import { AppError, forbidden, notFound } from '../../lib/errors.js';
 import { getSettings } from '../../lib/settings.js';
 import { env } from '../../config/env.js';
+import { Order } from '../../models/orders.js';
 import { Owner, PriceList, Tanker } from '../../models/owners.js';
 import { Area, CustomerProfile, Home, User } from '../../models/people.js';
 import { fromPoint, toPoint } from '../../rules/geo.js';
+import { ACTIVE_ORDER_STATUSES } from '../../shared/index.js';
 import { enqueueEmail } from '../email/outbox.js';
 
 /** Loads the signed-in owner. `statuses` limits which stages of the account may use a route. */
@@ -190,20 +192,34 @@ export async function updateSettings(owner, patch) {
 }
 
 /** Creates an owner account for an admin and emails the sign-in link. */
-export async function inviteOwner({ email, businessName }) {
+export async function inviteOwner({ email, businessName, convertCustomer = false }) {
   const existing = await User.findOne({ email }).lean();
-  // A customer who only signed up can become an owner; one with a home keeps their account.
   if (existing && existing.role !== 'customer')
     throw new AppError('EMAIL_TAKEN', 'That address already has an owner or admin account.');
-  if (existing) {
-    const profile = await CustomerProfile.findOne({ userId: existing._id }).lean();
-    if (profile?.defaultHomeId)
+  const profile = existing && (await CustomerProfile.findOne({ userId: existing._id }).lean());
+  if (profile?.defaultHomeId) {
+    if (!convertCustomer)
       throw new AppError(
-        'EMAIL_TAKEN',
-        'That address belongs to a customer with a saved home. Use another one.',
+        'OWNER_IS_CUSTOMER',
+        'That address belongs to a customer with a saved home. Make them an owner instead?',
+      );
+    const busy = { customerId: profile._id, status: { $in: ACTIVE_ORDER_STATUSES } };
+    if (await Order.exists(busy))
+      throw new AppError(
+        'ORDER_ACTIVE_EXISTS',
+        'This customer has an active order. Try again once it is finished.',
       );
   }
   return transact(async ({ session }) => {
+    if (profile?.defaultHomeId) {
+      // Their old orders stay on record; the home just stops ordering and getting alerts.
+      await Home.updateMany({ customerId: profile._id }, { status: 'archived' }, { session });
+      await CustomerProfile.updateOne(
+        { _id: profile._id },
+        { $unset: { defaultHomeId: 1 }, remindersEnabled: false },
+        { session },
+      );
+    }
     const user = await User.findOneAndUpdate(
       { email },
       { $set: { role: 'owner' } },

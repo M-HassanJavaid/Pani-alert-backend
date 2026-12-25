@@ -46,6 +46,7 @@ async function offerOf(msg) {
     bookableWindow(new Date(windowStart), now(), lead) ?? upcomingWindows(now(), lead, 1)[0];
   return {
     mode: canPool(gallons) ? 'pool' : 'solo',
+    soloIfAlone: true,
     gallons,
     windowStart: window.start,
     windowEnd: window.end,

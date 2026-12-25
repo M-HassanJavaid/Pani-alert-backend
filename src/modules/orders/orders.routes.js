@@ -25,7 +25,7 @@ import {
   quoteForCustomer,
   switchToSolo,
 } from './orders.service.js';
-import { orderDetail, orderRow } from './orders.view.js';
+import { orderDetail, orderRows } from './orders.view.js';
 
 const HEARTBEAT_MS = 25_000;
 /** Shorter than an access token's life, so a client always reconnects with a valid one. */
@@ -78,10 +78,7 @@ orderRoutes.get(
         .lean(),
       Order.countDocuments(filter),
     ]);
-    return new Page(
-      orders.map((o) => orderRow(o, o.ownerId.businessName)),
-      { page, limit, total },
-    );
+    return new Page(await orderRows(orders), { page, limit, total });
   },
 );
 

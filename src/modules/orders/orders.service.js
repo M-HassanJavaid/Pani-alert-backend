@@ -3,14 +3,15 @@ import { now } from '../../lib/clock.js';
 import { deliveryCodeFor, hashDeliveryCode } from '../../lib/crypto.js';
 import { transact } from '../../lib/db.js';
 import { AppError, notFound } from '../../lib/errors.js';
+import { later } from '../../lib/later.js';
 import { publish } from '../../lib/live.js';
 import { track } from '../../lib/logger.js';
 import { getSettings, windowLeadMs } from '../../lib/settings.js';
 import { Order, Pool, Trip, TripStop } from '../../models/orders.js';
 import { Owner } from '../../models/owners.js';
-import { Area, User } from '../../models/people.js';
+import { Area, CustomerProfile, User } from '../../models/people.js';
 import { Counter } from '../../models/system.js';
-import { cutoffFor, isJoinable } from '../../rules/pool.js';
+import { canStartPool, cutoffFor, isJoinable } from '../../rules/pool.js';
 import { distanceM } from '../../rules/geo.js';
 import { quoteOrder } from '../../rules/pricing.js';
 import {
@@ -78,7 +79,8 @@ async function reachablePool(poolId, home, radiusM, session) {
  * placing both use it, so the preview always matches the result.
  */
 async function planOrder(home, input, session) {
-  const { gallons, mode, poolId } = input;
+  const { gallons, poolId } = input;
+  let { mode } = input;
   const settings = await getSettings();
   const time = now();
   if (mode === 'pool' && !canPool(gallons)) {
@@ -118,6 +120,18 @@ async function planOrder(home, input, session) {
       session,
     );
   }
+  if (!pool && mode === 'pool') {
+    const cutoffAt = cutoffFor(window.start, settings.poolCutoffMinutes);
+    if (!canStartPool(cutoffAt, time, settings.quietHours)) {
+      // An offer in an email has no other choice to make, and alone the price is the same.
+      if (!input.soloIfAlone)
+        throw new AppError(
+          'ORDER_SHARE_TOO_LATE',
+          'Neighbours would not hear about this trip in time. Choose Solo or a later time.',
+        );
+      mode = 'solo';
+    }
+  }
   const members = pool ? await activeMembers(pool._id, session) : [];
   // An existing pool keeps the prices it opened with.
   let prices = pool;
@@ -145,7 +159,7 @@ async function planOrder(home, input, session) {
     officialRate1000,
     otherGallons: members.map((m) => m.gallons),
   });
-  return { owner, window, pool, quote, capacityGallons, members, settings, officialRate1000 };
+  return { owner, window, mode, pool, quote, capacityGallons, members, settings, officialRate1000 };
 }
 
 export async function quoteForCustomer(user, input) {
@@ -259,6 +273,28 @@ async function tellOwner({ owner, pool, order, homes }, session) {
   );
 }
 
+/** Tells homes already in the trip that sharing just made it cheaper (spec 5.2). */
+async function tellPriceDropped(changes, session) {
+  for (const { order, total } of changes) {
+    const { userId: user } = await CustomerProfile.findById(order.customerId)
+      .populate('userId')
+      .session(session)
+      .lean();
+    await enqueueEmail(
+      {
+        to: user.email,
+        userId: user._id,
+        purpose: 'order_update',
+        template: 'price_dropped',
+        vars: { ...orderVars({ ...order, total }), before: orderVars(order).amount },
+        dedupeKey: `order:${order._id}:price:${total}`,
+        refs: orderRefs(order),
+      },
+      session,
+    );
+  }
+}
+
 /** Lets every screen that shows this pool know it changed. */
 export async function publishPool(pool) {
   const ids = await Order.find({ poolId: pool._id }).distinct('_id');
@@ -293,7 +329,7 @@ export async function placeOrder({ user, input, source, confirmation }) {
 
     const pool = plan.pool
       ? await reserveSpace(plan.pool._id, input.gallons, session)
-      : await openPool(newPool(plan, home, input.mode === 'solo'), input.gallons, session);
+      : await openPool(newPool(plan, home, plan.mode === 'solo'), input.gallons, session);
 
     const _id = new mongoose.Types.ObjectId();
     const [created] = await Order.create(
@@ -308,7 +344,7 @@ export async function placeOrder({ user, input, source, confirmation }) {
           gallons: input.gallons,
           windowStart: window.start,
           windowEnd: window.end,
-          mode: input.mode,
+          mode: plan.mode,
           source,
           status: 'requested',
           quote,
@@ -321,7 +357,11 @@ export async function placeOrder({ user, input, source, confirmation }) {
       { session },
     );
     const order = created.toObject();
-    if (plan.pool) await repricePool(pool, session);
+    if (plan.pool) {
+      const changes = await repricePool(pool, session);
+      // The new order starts at its final price, so it is never among the lowered ones.
+      await tellPriceDropped(changes, session);
+    }
 
     const message = confirmation?.(order, plan.members.length) ?? {
       template: 'order_received',
@@ -351,15 +391,18 @@ export async function placeOrder({ user, input, source, confirmation }) {
   track('order_placed', { orderId: order._id, mode: order.mode, source, gallons: order.gallons });
   if (joined)
     track(source === 'web' ? 'pool_joined_web' : 'pool_joined_email', { orderId: order._id });
-  await notify(
-    owner.userId,
-    joined ? 'joined' : 'new_request',
-    joined ? 'A neighbour joined a trip' : 'New request',
-    `${formatHome(home)}: ${formatGallons(order.gallons)}, ${formatWindow(order.windowStart, order.windowEnd)}`,
-    '/o/requests',
-  );
-  await sendNeighbourAlerts(order._id);
-  await publishPool(pool);
+  // The order is saved, so nobody waits for the rest. A job repeats alerts that did not go out.
+  later('tell people about an order', async () => {
+    await notify(
+      owner.userId,
+      joined ? 'joined' : 'new_request',
+      joined ? 'A neighbour joined a trip' : 'New request',
+      `${formatHome(home)}: ${formatGallons(order.gallons)}, ${formatWindow(order.windowStart, order.windowEnd)}`,
+      '/o/requests',
+    );
+    await sendNeighbourAlerts(order._id);
+    await publishPool(pool);
+  });
   return order;
 }
 

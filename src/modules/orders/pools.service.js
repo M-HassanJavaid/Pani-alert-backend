@@ -62,26 +62,27 @@ export async function reserveSpace(poolId, gallons, session) {
   return pool;
 }
 
-/** Lowers members' delivery shares after the pool grew. */
+/**
+ * Lowers members' delivery shares after the pool grew.
+ * @returns {Promise<{ order: any, total: number }[]>} the orders whose total went down
+ */
 export async function repricePool(pool, session) {
   const members = await activeMembers(pool._id, session);
   const shares = repriceShares(
     pool.deliveryCharge,
     members.map((o) => ({ gallons: o.gallons, share: o.deliveryShare })),
   );
-  const changed = members.flatMap((o, i) =>
-    shares[i] === o.deliveryShare
-      ? []
-      : [
-          {
-            updateOne: {
-              filter: { _id: o._id },
-              update: { deliveryShare: shares[i], total: o.quote.subtotal + shares[i] },
-            },
-          },
-        ],
-  );
-  if (changed.length) await Order.bulkWrite(changed, { session });
+  const changed = members
+    .map((order, i) => ({ order, share: shares[i], total: order.quote.subtotal + shares[i] }))
+    .filter(({ order, share }) => share !== order.deliveryShare);
+  if (changed.length)
+    await Order.bulkWrite(
+      changed.map(({ order, share, total }) => ({
+        updateOne: { filter: { _id: order._id }, update: { deliveryShare: share, total } },
+      })),
+      { session },
+    );
+  return changed;
 }
 
 /** Gives an order's space back. A pool nobody is left in is cancelled. */

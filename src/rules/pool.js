@@ -12,6 +12,12 @@ export const roomFilter = (gallons) => ({
 export const cutoffFor = (windowStart, cutoffMinutes) =>
   new Date(windowStart.getTime() - cutoffMinutes * MINUTE_MS);
 
+/**
+ * Whether a new shared trip makes sense: neighbours must hear about it before it closes, and no
+ * alert goes out during quiet hours.
+ */
+export const canStartPool = (cutoffAt, now, quiet) => nextAllowed(now, quiet) < cutoffAt;
+
 export const isJoinable = (pool, gallons, now) =>
   pool.status === 'open' &&
   !pool.private &&

@@ -1,4 +1,4 @@
-import { DAY_MS } from '../shared/index.js';
+import { DAY_MS, startOfLocalDay } from '../shared/index.js';
 
 const HISTORY = 6;
 
@@ -11,6 +11,8 @@ export function median(values) {
 
 const round1 = (n) => Math.round(n * 10) / 10;
 export const daysBetween = (a, b) => (b.getTime() - a.getTime()) / DAY_MS;
+/** Whole days as people count them: yesterday evening is one day ago, even this morning. */
+export const calendarDaysBetween = (a, b) => daysBetween(startOfLocalDay(a), startOfLocalDay(b));
 
 /**
  * Refill statistics from delivered orders (spec 5.4).

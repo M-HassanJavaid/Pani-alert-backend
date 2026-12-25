@@ -12,7 +12,7 @@ const ASSIGNED = ['accepted', 'en_route', 'delivered'];
 const firstName = (name) => name?.trim().split(/\s+/)[0] ?? null;
 
 /** One row of "My orders". */
-export const orderRow = (order, ownerName) => ({
+export const orderRow = (order, ownerName, { stopLocked = false } = {}) => ({
   id: order._id,
   number: order.number,
   status: order.status,
@@ -26,7 +26,20 @@ export const orderRow = (order, ownerName) => ({
   windowEnd: order.windowEnd,
   createdAt: order.createdAt,
   ownerName,
+  /** Five wrong codes were entered, so support has to say what happened. */
+  stopLocked,
 });
+
+/** Rows for a list of orders, which need `ownerId` populated. */
+export async function orderRows(orders) {
+  const moving = orders.filter((o) => o.status === 'en_route').map((o) => o._id);
+  const locked = moving.length
+    ? await TripStop.find({ orderId: { $in: moving }, status: 'failed_code' }).distinct('orderId')
+    : [];
+  return orders.map((o) =>
+    orderRow(o, o.ownerId.businessName, { stopLocked: locked.some((id) => id.equals(o._id)) }),
+  );
+}
 
 /** Where this customer's stop stands in the run. Never says who the other stops are. */
 async function trackingView(order) {
@@ -53,7 +66,11 @@ async function trackingView(order) {
 
 /** Homes emailed about this trip, with what came of it. House and lane only. */
 async function alertsView(order, pool) {
-  const sent = await EmailMessage.find({ 'refs.poolId': pool._id, purpose: 'neighbour_alert' })
+  // By order too: switching to solo moves the order to another pool.
+  const sent = await EmailMessage.find({
+    $or: [{ 'refs.poolId': pool._id }, { 'refs.orderId': order._id }],
+    purpose: 'neighbour_alert',
+  })
     .populate('refs.homeId')
     .lean();
   const joined = await Order.find({
@@ -90,7 +107,7 @@ export async function orderDetail(order) {
     order.status === 'requested' ? alertsView(order, pool) : [],
   ]);
   return {
-    ...orderRow(order, owner.businessName),
+    ...orderRow(order, owner.businessName, { stopLocked: tracking?.stopStatus === 'failed_code' }),
     home: { label: formatHome(order.home), location: fromPoint(order.home.location) },
     price: {
       ...order.quote,
@@ -118,6 +135,7 @@ export async function orderDetail(order) {
       })),
     },
     alerts,
+    alertsReady: Boolean(order.alertsHandledAt),
     owner: {
       businessName: owner.businessName,
       rating: owner.ratingCount ? Math.round(owner.ratingAvg * 10) / 10 : null,

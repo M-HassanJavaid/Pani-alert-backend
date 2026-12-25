@@ -21,6 +21,11 @@ export const TEMPLATES = {
     text: '{owner} accepted your order for {gal} gal ({window}).\nDelivery code: {code}. Give it to the driver when filling is finished.',
     buttons: [{ label: 'Track your tanker', path: '/c/track?order={orderId}' }],
   },
+  price_dropped: {
+    subject: 'Your price dropped to {amount}',
+    text: 'A neighbour joined your trip on {window}. You now pay {amount} instead of {before}.',
+    buttons: [{ label: 'View your request', path: '/c/request?order={orderId}' }],
+  },
   order_declined: {
     subject: 'Your order could not be taken',
     text: 'The tanker owner could not take this trip. Nothing was charged.',

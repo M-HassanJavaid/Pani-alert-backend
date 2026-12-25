@@ -2,9 +2,15 @@ import { now } from '../../lib/clock.js';
 import { AppError, notFound } from '../../lib/errors.js';
 import { Dispute, Order } from '../../models/orders.js';
 import { Owner } from '../../models/owners.js';
-import { CustomerProfile, Home, Session, User } from '../../models/people.js';
+import { CustomerProfile, Home, Session, User, WaitlistEntry } from '../../models/people.js';
 import { EmailMessage } from '../../models/system.js';
-import { formatHome, formatPhone, normalisePhone } from '../../shared/index.js';
+import {
+  FULFILLED_ORDER_STATUSES,
+  formatHome,
+  formatPhone,
+  normalisePhone,
+} from '../../shared/index.js';
+import { fromPoint } from '../../rules/geo.js';
 import { settleLockedStop } from '../trips/trips.service.js';
 
 const showPhone = (phone) => (phone ? formatPhone(phone) : null);
@@ -176,8 +182,31 @@ export async function resendEmail(id) {
   );
 }
 
+/** People outside every service area who asked to be told, newest first. */
+export async function listWaitlist({ page, limit }) {
+  const [rows, total] = await Promise.all([
+    paged(WaitlistEntry.find().sort({ createdAt: -1, _id: -1 }), { page, limit })
+      .populate('userId')
+      .lean(),
+    WaitlistEntry.countDocuments(),
+  ]);
+  return {
+    total,
+    rows: rows.map((w) => ({
+      id: w._id,
+      areaName: w.areaName,
+      email: w.userId?.email ?? null,
+      location: fromPoint(w.location),
+      createdAt: w.createdAt,
+    })),
+  };
+}
+
 export async function listOwners() {
-  const owners = await Owner.find().sort({ createdAt: -1 }).populate(['userId', 'areaIds']).lean();
+  const [owners, withHistory] = await Promise.all([
+    Owner.find().sort({ createdAt: -1 }).populate(['userId', 'areaIds']).lean(),
+    Order.find({ status: { $in: [...FULFILLED_ORDER_STATUSES, 'expired'] } }).distinct('ownerId'),
+  ]);
   return owners.map((o) => ({
     id: o._id,
     businessName: o.businessName,
@@ -185,7 +214,8 @@ export async function listOwners() {
     phone: showPhone(o.userId.phone),
     status: o.status,
     verified: Boolean(o.verifiedAt),
-    reliabilityScore: o.reliabilityScore,
+    // A score with nothing behind it would only mislead.
+    reliabilityScore: withHistory.some((id) => id.equals(o._id)) ? o.reliabilityScore : null,
     rating: o.ratingCount ? Math.round(o.ratingAvg * 10) / 10 : null,
     areas: o.areaIds.map((a) => a.name),
   }));

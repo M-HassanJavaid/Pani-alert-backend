@@ -43,13 +43,13 @@ export async function requestOtp({ email, purpose, ip }) {
     `otp-ip:${ip}`,
     20,
     HOUR_MS,
-    'Too many codes requested. Please try again in an hour.',
+    'Too many codes requested. Please wait before asking for another.',
   );
   await hitLimit(
     `otp:${email}`,
     5,
     HOUR_MS,
-    'Too many codes requested. Please try again in an hour.',
+    'Too many codes requested. Please wait before asking for another.',
   );
   const code = randomOtp();
   const time = now();

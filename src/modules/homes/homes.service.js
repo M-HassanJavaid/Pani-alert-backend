@@ -61,11 +61,23 @@ async function assignOwner(profile, areaId) {
   return invited || Owner.findOne(serves).sort({ createdAt: 1 }).lean();
 }
 
-const homeFields = ({ location, landmark, phone: _, ...rest }) => ({
+const homeFields = ({ location, landmark, phone: _, name: __, ...rest }) => ({
   ...rest,
   landmark: landmark || undefined,
   location: toPoint(location),
 });
+
+const saveContact = async (user, { phone, name }, session) => {
+  const contact = { ...(phone && { phone }), ...(name && { name }) };
+  if (Object.keys(contact).length) await User.updateOne({ _id: user._id }, contact, { session });
+};
+
+/** Whether the driver would go somewhere else, or look for something else. */
+const addressChanged = (home, next) =>
+  String(home.areaId._id) !== next.areaId ||
+  ['lane', 'houseNo', 'type'].some((k) => home[k] !== next[k]) ||
+  (home.landmark ?? '') !== (next.landmark ?? '') ||
+  toPoint(next.location).coordinates.some((c, i) => c !== home.location.coordinates[i]);
 
 const assertNoActiveOrder = async (homeId) => {
   if (await Order.exists({ homeId, status: { $in: ACTIVE_ORDER_STATUSES } }))
@@ -85,7 +97,7 @@ export async function createHome(user, input) {
   if (profile.defaultHomeId) await assertNoActiveOrder(profile.defaultHomeId);
   const owner = await assignOwner(profile, area._id);
   const home = await transact(async ({ session }) => {
-    if (input.phone) await User.updateOne({ _id: user._id }, { phone: input.phone }, { session });
+    await saveContact(user, input, session);
     // Moving house: the old home keeps its history.
     await Home.updateMany(
       { customerId: profile._id, status: 'active' },
@@ -128,10 +140,11 @@ export async function updateHome(user, homeId, { moved, ...patch }) {
     ...patch,
   };
   if (moved) return createHome(user, merged);
-  const addressChanged = Object.keys(patch).some((k) => k !== 'tankGallons');
-  if (addressChanged) await assertNoActiveOrder(homeId);
+  // The tank size can change at any time.
+  if (addressChanged(home, merged)) await assertNoActiveOrder(homeId);
   const area = await checkedArea(merged.location, merged.areaId);
   const owner = area._id.equals(home.areaId._id) ? null : await assignOwner(profile, area._id);
+  await saveContact(user, patch);
   const updated = await Home.findByIdAndUpdate(
     homeId,
     { ...homeFields(merged), ...(owner && { ownerId: owner._id }) },

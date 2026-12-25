@@ -4,7 +4,7 @@ import { getSettings } from '../../lib/settings.js';
 import { Order, Pool } from '../../models/orders.js';
 import { Owner } from '../../models/owners.js';
 import { CustomerProfile, Home } from '../../models/people.js';
-import { formatNumber, formatWindow, HOUR_MS } from '../../shared/index.js';
+import { ACTIVE_ORDER_STATUSES, HOUR_MS, formatNumber, formatWindow } from '../../shared/index.js';
 import { enqueueEmail } from '../email/outbox.js';
 
 /**
@@ -22,21 +22,30 @@ export async function sendNeighbourAlerts(orderId) {
   ]);
   let queued = 0;
   if (order.status === 'requested' && ['open', 'locked'].includes(pool.status)) {
-    const inPool = await Order.find({ poolId: pool._id }).distinct('homeId');
-    const neighbours = await Home.find({
-      _id: { $nin: [...inPool, home._id] },
+    const nearby = await Home.find({
+      _id: { $ne: home._id },
       status: 'active',
       emailConsent: true,
       areaId: { $in: owner.areaIds },
       location: { $nearSphere: { $geometry: home.location, $maxDistance: settings.poolRadiusM } },
     }).lean();
+    // A home that already has an order cannot place another, here or in any other trip.
+    const busy = await Order.find({
+      homeId: { $in: nearby.map((h) => h._id) },
+      $or: [{ poolId: pool._id }, { status: { $in: ACTIVE_ORDER_STATUSES } }],
+    }).distinct('homeId');
+    const neighbours = nearby.filter((h) => !busy.some((id) => id.equals(h._id)));
     // A full trip cannot be joined, so those neighbours get the plain notice.
     const joinable = pool.status === 'open' && !pool.private;
-    for (const neighbour of neighbours) {
-      const profile = await CustomerProfile.findById(neighbour.customerId)
-        .populate('userId')
-        .lean();
-      if (profile.userId.status !== 'active') continue;
+    const profiles = await CustomerProfile.find({
+      _id: { $in: neighbours.map((n) => n.customerId) },
+    })
+      .populate('userId')
+      .lean();
+    const byId = new Map(profiles.map((p) => [String(p._id), p]));
+    const tell = async (neighbour) => {
+      const profile = byId.get(String(neighbour.customerId));
+      if (profile?.userId.status !== 'active') return;
       const result = await enqueueEmail({
         to: profile.userId.email,
         userId: profile.userId._id,
@@ -53,7 +62,8 @@ export async function sendNeighbourAlerts(orderId) {
         prompt: joinable ? { kind: 'join' } : undefined,
       });
       if (result.queued) queued += 1;
-    }
+    };
+    await Promise.all(neighbours.map(tell));
   }
   await Order.updateOne({ _id: order._id }, { alertsHandledAt: now() });
   if (queued) track('neighbour_alert_sent', { orderId, count: queued });

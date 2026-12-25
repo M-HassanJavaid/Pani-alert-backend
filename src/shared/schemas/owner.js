@@ -50,7 +50,10 @@ export const ownerSettingsPatchSchema = z
   })
   .refine((v) => Object.keys(v).length > 0, 'Nothing to update.');
 
-export const acceptPoolSchema = z.object({ acceptBelowMinimum: z.boolean().default(false) });
+export const acceptPoolSchema = z.object({
+  acceptBelowMinimum: z.boolean().default(false),
+  acceptSameWindow: z.boolean().default(false),
+});
 export const dueQuerySchema = z.object({
   day: z.iso.date().optional(),
   area: objectId.optional(),
@@ -76,4 +79,9 @@ export const earningsQuerySchema = z
     path: ['to'],
     error: 'The end date must be after the start date.',
   });
-export const ownerInviteSchema = z.object({ email, businessName: text('the business name') });
+export const ownerInviteSchema = z.object({
+  email,
+  businessName: text('the business name'),
+  /** Says yes to turning a customer who has a saved home into an owner. */
+  convertCustomer: z.boolean().default(false),
+});

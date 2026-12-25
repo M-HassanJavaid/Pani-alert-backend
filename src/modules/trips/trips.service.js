@@ -53,7 +53,7 @@ export async function ownPool(owner, poolId) {
   return pool;
 }
 
-export async function acceptPool(owner, poolId, { acceptBelowMinimum }) {
+export async function acceptPool(owner, poolId, { acceptBelowMinimum, acceptSameWindow }) {
   const seen = await ownPool(owner, poolId);
   if (seen.filledGallons < owner.minTripGallons && !acceptBelowMinimum) {
     throw new AppError('TRIP_BELOW_MINIMUM', 'Below your smallest trip size. Accept anyway?', {
@@ -61,6 +61,13 @@ export async function acceptPool(owner, poolId, { acceptBelowMinimum }) {
       minimum: owner.minTripGallons,
     });
   }
+  const { windowStart, windowEnd } = seen;
+  const clash = { ownerId: owner._id, windowStart, status: { $in: ['scheduled', 'in_progress'] } };
+  if (!acceptSameWindow && (await Trip.exists(clash)))
+    throw new AppError(
+      'TRIP_SAME_WINDOW',
+      `You already have a trip for ${formatWindow(windowStart, windowEnd)}. Accept this one too?`,
+    );
   const trip = await transact(async ({ session }) => {
     const pool = await Pool.findOneAndUpdate(
       {
@@ -453,6 +460,8 @@ export async function settleLockedStop(orderId, outcome) {
         },
         { session },
       );
+      const reason = 'the delivery code did not match';
+      await emailCustomer(order, 'stop_skipped', { reason }, session);
     }
   });
   await publish(orderChannel(orderId), 'changed');

@@ -7,7 +7,7 @@ import { Owner } from '../../models/owners.js';
 import { CustomerProfile, Home, User } from '../../models/people.js';
 import { isQuiet, nextAllowed } from '../../rules/quietHours.js';
 import { orderProbability, probabilityReason } from '../../rules/probability.js';
-import { daysBetween, nextRefillAt } from '../../rules/refill.js';
+import { calendarDaysBetween, daysBetween, nextRefillAt } from '../../rules/refill.js';
 import {
   ACTIVE_ORDER_STATUSES,
   DAY_MS,
@@ -115,8 +115,9 @@ const homeSummary = (item) => ({
   reminder: reminderStatus(item),
 });
 
-export async function forecastView(owner, threshold = owner.forecast.threshold) {
-  const items = await likelyOrders(owner);
+/** `items` can be passed in by a caller that already has them. */
+export async function forecastView(owner, threshold = owner.forecast.threshold, items = null) {
+  items ??= await likelyOrders(owner);
   return {
     threshold,
     emailEnabled: owner.forecast.emailEnabled,
@@ -136,7 +137,7 @@ function reminderVars({ owner, stats, home, customerName, time, settings }) {
     vars: {
       name: customerName ?? 'neighbour',
       day: formatWeekday(day),
-      days: Math.max(0, Math.floor(daysBetween(stats.lastDeliveryAt, time))),
+      days: Math.max(0, calendarDaysBetween(stats.lastDeliveryAt, time)),
       gal: formatNumber(gallons),
       window: formatWindow(window.start, window.end),
       owner: owner.businessName,

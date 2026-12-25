@@ -13,6 +13,8 @@ export const homeSchema = z.object({
   location: point,
   /** For the driver. Needed once; later it is changed on the profile. */
   phone: phone.optional(),
+  /** Asked once, together with the phone number. */
+  name: text('your name', 60).optional(),
 });
 
 export const homePatchSchema = homeSchema

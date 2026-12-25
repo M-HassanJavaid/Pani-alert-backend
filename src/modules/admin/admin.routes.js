@@ -10,6 +10,7 @@ import {
   disputePatchSchema,
   disputesQuerySchema,
   idParams,
+  pagination,
   ownerInviteSchema,
   ownerStatusSchema,
   templatePatchSchema,
@@ -22,6 +23,7 @@ import {
   listDisputes,
   listOwners,
   listEmails,
+  listWaitlist,
   resendEmail,
   searchOrders,
   setOwnerStatus,
@@ -102,6 +104,11 @@ const areaView = (a) => ({
   active: a.active,
   polygon: a.polygon,
 });
+routes.get(
+  '/waitlist',
+  { query: pagination, summary: 'People waiting for an area to be served' },
+  async ({ query }) => page(await listWaitlist(query), query),
+);
 routes.get('/areas', { summary: 'All areas' }, async () =>
   (await Area.find().sort({ name: 1 }).lean()).map(areaView),
 );

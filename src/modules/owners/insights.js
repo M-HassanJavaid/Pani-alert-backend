@@ -85,7 +85,7 @@ export async function dashboardView(owner) {
     Notification.find({ userId: owner.userId }).sort({ createdAt: -1 }).limit(8).lean(),
     likelyOrders(owner, time),
   ]);
-  const forecast = await forecastView(owner);
+  const forecast = await forecastView(owner, undefined, likely);
   const soon = new Date(startOfLocalDay(time).getTime() + 4 * DAY_MS);
   return {
     today: {
@@ -106,7 +106,8 @@ export async function dashboardView(owner) {
     })),
     likely: forecast.items.slice(0, 3),
     likelyCount: forecast.items.length,
-    dueSoon: likely.filter((i) => !i.ordered && i.refillAt < soon).length,
+    // The same homes as the Due soon page, which also lists those that have just ordered.
+    dueSoon: likely.filter((i) => i.refillAt < soon).length,
     week,
     activity: activity.map((n) => ({
       id: n._id,
@@ -129,6 +130,7 @@ const customerRow = (home, stats) => ({
   home: formatHome(home),
   area: home.areaId.name,
   cycleDays: stats?.cycleDays ?? null,
+  rough: stats?.rough ?? false,
   usualGallons: stats?.usualGallons ?? null,
   lastDeliveryAt: stats?.lastDeliveryAt ?? null,
   emailConsent: home.emailConsent,
@@ -175,7 +177,6 @@ export async function customerDetail(owner, homeId) {
     tankGallons: home.tankGallons,
     deliveries: stats?.deliveries ?? 0,
     gallonsPerDay: stats?.gallonsPerDay ?? null,
-    rough: stats?.rough ?? true,
     history: stats?.history ?? [],
     nextRefillAt: stats ? nextRefillAt(stats) : null,
     probability: item?.probability ?? null,

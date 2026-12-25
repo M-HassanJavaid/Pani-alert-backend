@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
-const token = z.string().min(20, 'This link is not valid.').max(200);
+/** Anything goes here: checking the signature is what tells a damaged link apart. */
+const token = z.string().max(2000);
 const action = z.enum(['order', 'join']);
 
 export const linkTokenSchema = z.object({ token });

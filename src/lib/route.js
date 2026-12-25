@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { requireAuth } from '../middleware/auth.js';
-import { AppError } from './errors.js';
+import { AppError, notFound } from './errors.js';
 
 /** Every route, kept so the OpenAPI document can be generated from the same Zod schemas. */
 export const registry = [];
@@ -16,6 +16,8 @@ export class Page {
 function parse(schema, value, where) {
   const result = schema.safeParse(value ?? {});
   if (result.success) return result.data;
+  // A damaged link is not a form, so there are no fields to point at.
+  if (where === 'params') throw notFound();
   const fields = {};
   for (const issue of result.error.issues) {
     const key = issue.path.join('.') || where;

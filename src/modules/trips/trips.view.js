@@ -1,3 +1,4 @@
+import { env } from '../../config/env.js';
 import { now } from '../../lib/clock.js';
 import { getSettings } from '../../lib/settings.js';
 import { HomeStats, Order, Pool, Trip, TripStop } from '../../models/orders.js';
@@ -98,12 +99,14 @@ export async function tripView(trip) {
     totalGallons: trip.totalGallons,
     deliveredGallons: stops
       .filter((s) => s.status === 'delivered')
-      .reduce((sum, s) => sum + s.gallons, 0),
+      // What the customer confirmed, once they have.
+      .reduce((sum, s) => sum + (byId.get(String(s.orderId)).deliveredGallons ?? s.gallons), 0),
     earnings: trip.earnings,
     completedAt: trip.completedAt ?? null,
     abortReason: trip.abortReason ?? null,
     tankerStart: fromPoint(tanker?.waterSourceLocation),
     currentStopId: current?._id ?? null,
+    supportPhone: env.SUPPORT_PHONE,
     stops: stops.map((s) => {
       const order = byId.get(String(s.orderId));
       const active = !FINISHED_STOPS.includes(s.status);

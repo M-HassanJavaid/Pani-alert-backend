@@ -4,6 +4,7 @@ import { sendNext } from '../src/modules/email/outbox.js';
 import { Owner, PriceList, Tanker } from '../src/models/owners.js';
 import { Area, User } from '../src/models/people.js';
 import { now } from '../src/lib/clock.js';
+import { settled } from '../src/lib/later.js';
 
 export const app = createApp();
 export const HERE = { lat: 24.92, lng: 67.09 };
@@ -104,6 +105,7 @@ export async function makeCustomer(area, { at = HERE, emailReminders = true, ...
 
 /** Sends everything due and returns it, like a mail server would see it. */
 export async function deliverEmail(provider) {
+  await settled();
   const sent = [];
   const capture = provider ?? {
     send: async (to, email, meta) => {

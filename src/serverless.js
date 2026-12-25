@@ -2,6 +2,7 @@ import { once } from 'node:events';
 import { createApp } from './app.js';
 import { createBackground } from './jobs/background.js';
 import { connectDb, ensureIndexes } from './lib/db.js';
+import { settled } from './lib/later.js';
 import { logger } from './lib/logger.js';
 import { createProvider } from './modules/email/providers.js';
 
@@ -20,7 +21,7 @@ export async function start() {
       await once(res, 'close');
       try {
         indexes ??= ensureIndexes();
-        await Promise.all([indexes, background()]);
+        await Promise.all([indexes, settled().then(background)]);
       } catch (err) {
         indexes = undefined;
         logger.error({ err }, 'work after the request failed');

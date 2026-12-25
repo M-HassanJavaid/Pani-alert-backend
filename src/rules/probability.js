@@ -1,5 +1,5 @@
 import { formatGallons } from '../shared/index.js';
-import { daysBetween } from './refill.js';
+import { calendarDaysBetween } from './refill.js';
 
 /** Population standard deviation divided by the mean, turned into a 0..1 regularity score. */
 export function regularity(gallons) {
@@ -25,7 +25,7 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 /** `Orders every ~9 days, last delivery 8 days ago, usually 1,000 gal (6 orders on record)` */
 export function probabilityReason(stats, now, orderedToday) {
   if (orderedToday) return 'Already has an order or a delivery today';
-  const ago = Math.floor(daysBetween(stats.lastDeliveryAt, now));
+  const ago = calendarDaysBetween(stats.lastDeliveryAt, now);
   const last = ago <= 0 ? 'today' : `${plural(ago, 'day')} ago`;
   return `Orders every ~${plural(Math.round(stats.cycleDays), 'day')}, last delivery ${last}, usually ${formatGallons(stats.usualGallons)} (${plural(stats.deliveries, 'order')} on record)`;
 }

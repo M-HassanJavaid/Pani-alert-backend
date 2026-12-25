@@ -3,10 +3,10 @@ import { logger } from '../../lib/logger.js';
 import { publish } from '../../lib/live.js';
 import { getSettings } from '../../lib/settings.js';
 import { CustomerProfile } from '../../models/people.js';
-import { Pool } from '../../models/orders.js';
+import { Order, Pool, Trip } from '../../models/orders.js';
 import { EmailMessage } from '../../models/system.js';
 import { nextAllowed } from '../../rules/quietHours.js';
-import { DAY_MS, HOUR_MS, startOfLocalDay } from '../../shared/index.js';
+import { ACTIVE_ORDER_STATUSES, DAY_MS, HOUR_MS, startOfLocalDay } from '../../shared/index.js';
 import { composeEmail } from './layout.js';
 import { renderTemplate } from './templates.js';
 
@@ -116,6 +116,12 @@ async function reasonNotToSend(msg) {
     )
       return 'trip closed';
     if (!pool || ['cancelled', 'declined', 'expired'].includes(pool.status)) return 'trip closed';
+    const trip = pool.tripId && (await Trip.findById(pool.tripId).lean());
+    if (pool.windowEnd <= now() || ['completed', 'aborted'].includes(trip?.status))
+      return 'trip closed';
+    const { homeId } = msg.refs;
+    if (await Order.exists({ homeId, status: { $in: ACTIVE_ORDER_STATUSES } }))
+      return 'already has an order';
   }
   return null;
 }

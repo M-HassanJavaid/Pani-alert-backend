@@ -22,7 +22,11 @@ export const canPool = (gallons) => gallons <= POOL_MAX_ORDER_GALLONS;
 export const ordersQuerySchema = pagination.extend({
   status: z.enum(['active', ...ORDER_STATUSES]).optional(),
 });
-export const optionsQuerySchema = z.object({ homeId: objectId, poolId: objectId.optional() });
+export const optionsQuerySchema = z.object({
+  homeId: objectId,
+  /** A damaged invite link should still show the order form. */
+  poolId: objectId.optional().or(z.string().transform(() => undefined)),
+});
 export const completeStopSchema = z.object({ code: deliveryCode });
 
 export const confirmSchema = z
