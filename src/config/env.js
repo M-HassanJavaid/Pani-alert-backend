@@ -43,7 +43,7 @@ const schema = z
     OWNER_TIMEOUT_MIN: z.coerce.number().int().positive().default(30),
     DNS_SERVERS: optional,
     SUPPORT_PHONE: z.string().default('021-0000000'),
-    TZ: z.string().default('Asia/Karachi'),
+    timezone: z.string().default('Asia/Karachi'),
     SENTRY_DSN: optional,
     LOG_LEVEL: z.string().default('info'),
   })
@@ -55,6 +55,9 @@ const schema = z
     }
     if (v.NODE_ENV === 'production' && v.EMAIL_PROVIDER === 'console')
       issue('EMAIL_PROVIDER', 'production needs smtp');
+    // Buttons in emails lead here, so a local address would reach nobody.
+    if (v.NODE_ENV === 'production' && /^https?:\/\/(localhost|127\.)/.test(v.APP_URL))
+      issue('APP_URL', 'must be the public address of the website');
   });
 
 /** @param {Record<string, string | undefined>} source */
@@ -65,9 +68,15 @@ export function parseEnv(source) {
   if (result.success) return Object.freeze(result.data);
   // Names and reasons only: never echo a value, because most of these are secrets.
   const problems = result.error.issues.map((i) => `  ${i.path.join('.')}: ${i.message}`);
-  throw new Error(`Check backend/.env. These settings need fixing:\n${problems.join('\n')}`);
+  const error = new Error(
+    `Check the backend settings (.env, or the host's environment variables). These need fixing:\n${problems.join('\n')}`,
+  );
+  error.name = 'SettingsError';
+  throw error;
 }
 
 export const env = parseEnv(process.env);
 export const isProduction = env.NODE_ENV === 'production';
 export const isTest = env.NODE_ENV === 'test';
+/** Vercel sets this. Nothing keeps running there between requests. */
+export const isServerless = Boolean(process.env.VERCEL);

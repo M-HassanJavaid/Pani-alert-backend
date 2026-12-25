@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import nodemailer from 'nodemailer';
-import { env, isProduction } from '../../config/env.js';
+import { env, isProduction, isServerless } from '../../config/env.js';
 import { logger } from '../../lib/logger.js';
 
 /**
@@ -27,7 +27,8 @@ export class SmtpEmailProvider {
     this.from = from;
     this.preview = new ConsoleEmailProvider();
     this.transport = nodemailer.createTransport({
-      pool: true,
+      // A kept connection goes stale while a serverless function is paused.
+      pool: !isServerless,
       host,
       port,
       // Port 465 is encrypted from the start; the others switch with STARTTLS.

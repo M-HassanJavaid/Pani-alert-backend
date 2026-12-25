@@ -1,3 +1,4 @@
+import { isServerless } from '../../config/env.js';
 import { subscribe } from '../../lib/live.js';
 import { track } from '../../lib/logger.js';
 import { Page, createRoutes } from '../../lib/route.js';
@@ -123,6 +124,8 @@ orderRoutes.get(
   },
   async ({ user, params, res }) => {
     await ownOrder(user, params.id);
+    // An open stream would keep a serverless function busy, so the website polls instead.
+    if (isServerless) return res.status(204).end();
     res.writeHead(200, {
       'content-type': 'text/event-stream',
       'cache-control': 'no-cache, no-transform',

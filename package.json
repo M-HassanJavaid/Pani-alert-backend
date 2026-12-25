@@ -21,6 +21,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@vercel/functions": "^4.0.8",
     "concurrently": "^10.1.0",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",

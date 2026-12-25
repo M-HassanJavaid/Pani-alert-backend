@@ -49,6 +49,11 @@ export function createApp() {
       .json({ data: { status: database ? 'ok' : 'unavailable', database } });
   });
 
+  // Answers are personal, so nothing between the API and the browser may keep them.
+  app.use('/api', (_req, res, next) => {
+    res.set('cache-control', 'private, no-cache');
+    next();
+  });
   app.use(express.json({ limit: '100kb' }));
   app.use(cookieParser());
   for (const { base, router } of apiRoutes) app.use(`/api/v1${base}`, router);
